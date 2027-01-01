@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GridPulse EV Analytics — Anomaly & Revenue Leakage Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); line-height: 1.5; padding: 20px; }
+    .container { max-width: 1320px; margin: 0 auto; }
+
+    /* Header */
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    .brand h1 { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .brand span { color: var(--accent); }
+    .brand p { color: var(--muted); font-size: 0.875rem; margin-top: 2px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, button { background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; }
+    select:hover, button:hover { border-color: var(--accent); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+    .tab-btn { background: var(--surface); border: 1px solid var(--border); padding: 8px 16px; border-radius: 8px; color: var(--muted); font-weight: 600; }
+    .tab-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+
+    /* KPI Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .kpi-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 1.7rem; font-weight: 700; margin-top: 6px; }
+    .kpi-sub { font-size: 0.8rem; margin-top: 6px; color: var(--muted); }
+    .text-green { color: var(--green); }
+    .text-amber { color: var(--amber); }
+    .text-red { color: var(--red); }
+
+    /* Charts */
+    .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .card h3 { font-size: 1rem; margin-bottom: 14px; color: var(--text); }
+    .chart-box { position: relative; height: 270px; width: 100%; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; background: var(--surface-2); }
+    tr:hover td { background: rgba(56, 189, 248, 0.06); }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .badge-healthy { background: rgba(16, 185, 129, 0.15); color: var(--green); }
+    .badge-ghost { background: rgba(239, 68, 68, 0.15); color: var(--red); }
+    .badge-zero { background: rgba(245, 158, 11, 0.15); color: var(--amber); }
+
+    /* Action Plan */
+    .action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .action-card { background: var(--surface); border-left: 4px solid var(--accent); border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 8px; padding: 18px; }
+    .action-card.high { border-left-color: var(--red); }
+    .action-card.med { border-left-color: var(--amber); }
+    .action-card h4 { margin-bottom: 8px; font-size: 1rem; }
+    .action-card p { font-size: 0.875rem; color: var(--muted); }
+    .hidden { display: none; }
+    footer { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>⚡ GridPulse <span>EV Analytics</span></h1>
+        <p>Proactive Ghost-Session, Zero-Energy Failure & Revenue Leakage Monitor</p>
+      </div>
+      <div class="controls">
+        <select id="regionFilter">
+          <option value="ALL">All Regions</option>
+        </select>
+        <select id="tierFilter">
+          <option value="ALL">All Charger Tiers</option>
+          <option value="DC Fast">DC Fast</option>
+          <option value="AC Standard">AC Standard</option>
+        </select>
+        <select id="flagFilter">
+          <option value="ALL">All Health Flags</option>
+          <option value="Healthy">Healthy</option>
+          <option value="Ghost Session Risk">Ghost Session Risk</option>
+          <option value="Zero-Energy Failure">Zero-Energy Failure</option>
+        </select>
+        <button id="currencyToggle">Currency: ₹ INR</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('overview', this)">Overview Dashboard</button>
+      <button class="tab-btn" onclick="switchTab('actions', this)">Action Plan</button>
+    </div>
+
+    <!-- OVERVIEW TAB -->
+    <div id="tab-overview">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Billed Revenue</div>
+          <div class="kpi-value text-green" id="kpiBilled">₹0</div>
+          <div class="kpi-sub" id="kpiSessions">0 charging sessions</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Revenue Leakage</div>
+          <div class="kpi-value text-red" id="kpiLeakage">₹0</div>
+          <div class="kpi-sub" id="kpiGhostCount">0 ghost sessions detected</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Zero-Energy Failures</div>
+          <div class="kpi-value text-amber" id="kpiZero">0</div>
+          <div class="kpi-sub">Failed handshakes (0.0 kWh)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Energy Delivered</div>
+          <div class="kpi-value" id="kpiEnergy">0 kWh</div>
+          <div class="kpi-sub" id="kpiHeartbeat">Avg heartbeat gap: 0s</div>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="card">
+          <h3>Billed Revenue vs. Leakage by Region</h3>
+          <div class="chart-box"><canvas id="regionChart"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Session Health Breakdown</h3>
+          <div class="chart-box"><canvas id="healthChart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Charging Session Audit Log (Latest 50 Filtered)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Session ID</th>
+                <th>Station</th>
+                <th>Region</th>
+                <th>Tier / OCPP</th>
+                <th>Start Time</th>
+                <th>kWh</th>
+                <th>Expected</th>
+                <th>Leakage</th>
+                <th>Heartbeat Gap</th>
+                <th>Health Flag</th>
+              </tr>
+            </thead>
+            <tbody id="sessionTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACTION PLAN TAB -->
+    <div id="tab-actions" class="hidden">
+      <div class="action-grid" id="actionPlanContainer"></div>
+    </div>
+
+    <footer>
+      GridPulse EV Analytics • Powered by Python Anomaly Engine (<code>engine/detector.py</code>) & Chart.js
+    </footer>
+  </div>
+
+  <script>
+    const USD_RATE = 84;
+    let currency = 'INR';
+    let allSessions = [];
+    let regionChart = null;
+    let healthChart = null;
+
+    // Fallback sample in case JSON fetch is blocked locally
+    const fallbackData = [
+      { session_id: "SES-1001", station_id: "BLR-DC-01", region: "Bengaluru Central", tier: "DC Fast", ocpp_version: "2.0.1", timestamp_start: "2026-12-28 09:15:00", timestamp_stop: "2026-12-28 09:58:00", meter_kwh_delivered: 32.4, expected_revenue_inr: 583.2, actual_billed_inr: 583.2, revenue_leakage_inr: 0, heartbeat_gap_sec: 22, error_code: "None", health_flag: "Healthy" },
+      { session_id: "SES-1002", station_id: "BLR-DC-02", region: "Whitefield", tier: "DC Fast", ocpp_version: "1.6J", timestamp_start: "2026-12-28 18:10:00", timestamp_stop: "", meter_kwh_delivered: 28.5, expected_revenue_inr: 513.0, actual_billed_inr: 0, revenue_leakage_inr: 513.0, heartbeat_gap_sec: 640, error_code: "MissingStopTransaction", health_flag: "Ghost Session Risk" },
+      { session_id: "SES-1003", station_id: "BLR-AC-03", region: "Indiranagar", tier: "AC Standard", ocpp_version: "1.6J", timestamp_start: "2026-12-29 11:05:00", timestamp_stop: "2026-12-29 11:06:00", meter_kwh_delivered: 0.0, expected_revenue_inr: 0, actual_billed_inr: 0, revenue_leakage_inr: 0, heartbeat_gap_sec: 48, error_code: "ConnectorLockFailure", health_flag: "Zero-Energy Failure" },
+      { session_id: "SES-1004", station_id: "HYD-DC-04", region: "HITEC City", tier: "DC Fast", ocpp_version: "2.0.1", timestamp_start: "2026-12-29 14:20:00", timestamp_stop: "2026-12-29 15:05:00", meter_kwh_delivered: 41.0, expected_revenue_inr: 738.0, actual_billed_inr: 738.0, revenue_leakage_inr: 0, heartbeat_gap_sec: 19, error_code: "None", health_flag: "Healthy" },
+      { session_id: "SES-1005", station_id: "HYD-AC-05", region: "Gachibowli", tier: "AC Standard", ocpp_version: "1.6J", timestamp_start: "2026-12-30 19:40:00", timestamp_stop: "", meter_kwh_delivered: 19.2, expected_revenue_inr: 230.4, actual_billed_inr: 0, revenue_leakage_inr: 230.4, heartbeat_gap_sec: 510, error_code: "MissingStopTransaction", health_flag: "Ghost Session Risk" }
+    ];
+
+    function fmtMoney(inr) {
+      if (currency === 'INR') return '₹' + Math.round(inr).toLocaleString('en-IN');
+      return '$' + (inr / USD_RATE).toFixed(2);
+    }
+
+    function switchTab(tab, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-overview').classList.toggle('hidden', tab !== 'overview');
+      document.getElementById('tab-actions').classList.toggle('hidden', tab !== 'actions');
+    }
+
+    async function init() {
+      try {
+        const res = await fetch('data/processed_sessions.json');
+        if (!res.ok) throw new Error('Could not load JSON');
+        allSessions = await res.json();
+      } catch (err) {
+        console.warn('Using fallback sample data:', err.message);
+        allSessions = fallbackData;
+      }
+
+      const regions = [...new Set(allSessions.map(s => s.region))].sort();
+      const regionSel = document.getElementById('regionFilter');
+      regions.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r;
+        opt.textContent = r;
+        regionSel.appendChild(opt);
+      });
+
+      document.getElementById('regionFilter').addEventListener('change', render);
+      document.getElementById('tierFilter').addEventListener('change', render);
+      document.getElementById('flagFilter').addEventListener('change', render);
+      document.getElementById('currencyToggle').addEventListener('click', () => {
+        currency = currency === 'INR' ? 'USD' : 'INR';
+        document.getElementById('currencyToggle').textContent = `Currency: ${currency === 'INR' ? '₹ INR' : '$ USD'}`;
+        render();
+      });
+
+      render();
+    }
+
+    function getFiltered() {
+      const r = document.getElementById('regionFilter').value;
+      const t = document.getElementById('tierFilter').value;
+      const f = document.getElementById('flagFilter').value;
+      return allSessions.filter(s =>
+        (r === 'ALL' || s.region === r) &&
+        (t === 'ALL' || s.tier === t) &&
+        (f === 'ALL' || s.health_flag === f)
+      );
+    }
+
+    function render() {
+      const data = getFiltered();
+      const billed = data.reduce((sum, s) => sum + s.actual_billed_inr, 0);
+      const leakage = data.reduce((sum, s) => sum + s.revenue_leakage_inr, 0);
+      const energy = data.reduce((sum, s) => sum + s.meter_kwh_delivered, 0);
+      const ghosts = data.filter(s => s.health_flag === 'Ghost Session Risk').length;
+      const zeros = data.filter(s => s.health_flag === 'Zero-Energy Failure').length;
+      const avgGap = data.length ? Math.round(data.reduce((sum, s) => sum + s.heartbeat_gap_sec, 0) / data.length) : 0;
+
+      document.getElementById('kpiBilled').textContent = fmtMoney(billed);
+      document.getElementById('kpiSessions').textContent = `${data.length} charging sessions`;
+      document.getElementById('kpiLeakage').textContent = fmtMoney(leakage);
+      document.getElementById('kpiGhostCount').textContent = `${ghosts} ghost sessions detected`;
+      document.getElementById('kpiZero').textContent = zeros;
+      document.getElementById('kpiEnergy').textContent = `${energy.toFixed(1)} kWh`;
+      document.getElementById('kpiHeartbeat').textContent = `Avg heartbeat gap: ${avgGap}s`;
+
+      renderCharts(data);
+      renderTable(data);
+      renderActions(data, leakage, ghosts, zeros);
+    }
+
+    function renderCharts(data) {
+      const regionMap = {};
+      data.forEach(s => {
+        if (!regionMap[s.region]) regionMap[s.region] = { billed: 0, leakage: 0 };
+        regionMap[s.region].billed += s.actual_billed_inr;
+        regionMap[s.region].leakage += s.revenue_leakage_inr;
+      });
+      const labels = Object.keys(regionMap);
+      const mult = currency === 'INR' ? 1 : 1 / USD_RATE;
+
+      if (regionChart) regionChart.destroy();
+      regionChart = new Chart(document.getElementById('regionChart'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Billed Revenue', data: labels.map(l => +(regionMap[l].billed * mult).toFixed(2)), backgroundColor: '#10b981', borderRadius: 4 },
+            { label: 'Revenue Leakage', data: labels.map(l => +(regionMap[l].leakage * mult).toFixed(2)), backgroundColor: '#ef4444', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#f8fafc' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
+
+      const healthy = data.filter(s => s.health_flag === 'Healthy').length;
+      const ghost = data.filter(s => s.health_flag === 'Ghost Session Risk').length;
+      const zero = data.filter(s => s.health_flag === 'Zero-Energy Failure').length;
+
+      if (healthChart) healthChart.destroy();
+      healthChart = new Chart(document.getElementById('healthChart'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Healthy', 'Ghost Session Risk', 'Zero-Energy Failure'],
+          datasets: [{ data: [healthy, ghost, zero], backgroundColor: ['#10b981', '#ef4444', '#f59e0b'], borderWidth: 0 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { color: '#f8fafc' } } }
+        }
+      });
+    }
+
+    function renderTable(data) {
+      const tbody = document.getElementById('sessionTableBody');
+      tbody.innerHTML = data.slice(0, 50).map(s => {
+        const cls = s.health_flag === 'Healthy' ? 'badge-healthy' : s.health_flag === 'Ghost Session Risk' ? 'badge-ghost' : 'badge-zero';
+        return `
+          <tr>
+            <td><strong>${s.session_id}</strong></td>
+            <td>${s.station_id}</td>
+            <td>${s.region}</td>
+            <td>${s.tier} <span style="color:#94a3b8">(${s.ocpp_version})</span></td>
+            <td>${s.timestamp_start}</td>
+            <td>${s.meter_kwh_delivered.toFixed(1)}</td>
+            <td>${fmtMoney(s.expected_revenue_inr)}</td>
+            <td class="${s.revenue_leakage_inr > 0 ? 'text-red' : ''}">${fmtMoney(s.revenue_leakage_inr)}</td>
+            <td class="${s.heartbeat_gap_sec > 300 ? 'text-amber' : ''}">${s.heartbeat_gap_sec}s</td>
+            <td><span class="badge ${cls}">${s.health_flag}</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderActions(data, leakage, ghosts, zeros) {
+      const highGapStations = [...new Set(data.filter(s => s.heartbeat_gap_sec > 300).map(s => s.station_id))];
+      const cards = [
+        {
+          cls: 'high',
+          title: `Recover ${fmtMoney(leakage)} from Ghost Sessions`,
+          body: `${ghosts} sessions delivered energy without a StopTransaction timestamp. Enable local OCPP offline buffering and automated session-closure reconciliation to eliminate unbilled charging.`
+        },
+        {
+          cls: 'med',
+          title: `Resolve ${zeros} Zero-Energy Connector Failures`,
+          body: `Failed handshakes (< 2 min, 0.0 kWh) distort station utilization and frustrate drivers. Schedule proactive connector lock inspection before drivers report broken stalls.`
+        },
+        {
+          cls: 'high',
+          title: `Enable Offline Safe-Load Limits`,
+          body: highGapStations.length
+            ? `Stations ${highGapStations.join(', ')} exceeded a 300s heartbeat gap. Configure hardware-level safe-load fallbacks so dropped cellular links don't overload site breakers.`
+            : `All filtered stations are currently reporting healthy OCPP heartbeat intervals.`
+        }
+      ];
+      document.getElementById('actionPlanContainer').innerHTML = cards.map(c => `
+        <div class="action-card ${c.cls}">
+          <h4>${c.title}</h4>
+          <p>${c.body}</p>
+        </div>
+      `).join('');
+    }
+
+    init();
+  </script>
+</body>
+</html>
