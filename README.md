@@ -3,7 +3,7 @@
 Interactive EV charging analytics dashboard & anomaly detector tackling **ghost sessions, zero-energy failures, revenue leakage, and connectivity drops**.
 
 ## Live Demo
-- **Website:** https://<SaiBhavishya1337>.github.io/gridpulse-ev-analytics/
+- **Website:** https://SaiBhavishya1337.github.io/gridpulse-ev-analytics/
 
 ## Industry Flaws Solved
 - **Ghost Sessions:** Detects charging sessions where power was delivered (`meter_kwh_delivered > 0`) without a `StopTransaction` timestamp.
