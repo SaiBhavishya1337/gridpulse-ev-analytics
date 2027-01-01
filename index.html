@@ -230,6 +230,22 @@
       });
 
       render();
+      // Connect to live real-time backend
+function connectLiveWS() {
+  const ws = new WebSocket("https://gridpulse-ev-analytics.onrender.com");
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.type === "init" && msg.data.length > 0) {
+      allSessions = [...msg.data, ...allSessions];
+      render();
+    } else if (msg.type === "new_session") {
+      allSessions.unshift(msg.data);
+      render();
+    }
+  };
+  ws.onclose = () => setTimeout(connectLiveWS, 3000);
+}
+connectLiveWS();
     }
 
     function getFiltered() {
